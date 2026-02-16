@@ -1,0 +1,576 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  CREATOR
+  MODERATOR
+  ADMIN
+  SUPERADMIN
+}
+
+enum ToolStatus {
+  DRAFT
+  PENDING_REVIEW
+  PUBLISHED
+  REJECTED
+  ARCHIVED
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  FLAGGED
+  SUSPENDED
+}
+
+enum PricingModel {
+  FREE
+  FREEMIUM
+  TRIAL
+  PAID
+  ENTERPRISE
+  USAGE_BASED
+}
+
+enum VoteType {
+  UP
+  DOWN
+}
+
+enum HealthStatus {
+  HEALTHY
+  DEGRADED
+  DOWN
+  UNKNOWN
+}
+
+enum SourceType {
+  WEBSITE
+  API
+  SCRAPER
+  RSS
+  MANUAL
+  IMPORT
+  PARTNER_FEED
+}
+
+enum EventType {
+  VIEW
+  CLICK
+  BOOKMARK
+  COMPARE
+  SEARCH
+  SIGNUP
+  AFFILIATE_CLICK
+  AFFILIATE_CONVERSION
+}
+
+enum ModerationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  FLAGGED
+}
+
+enum SponsorPlacementType {
+  SEARCH_TOP
+  CATEGORY_TOP
+  HOMEPAGE_FEATURED
+  NEWSLETTER
+  TOOL_DETAIL_SLOT
+}
+
+model User {
+  id              String   @id @default(cuid())
+  email           String   @unique
+  passwordHash    String?
+  name            String?
+  avatarUrl       String?
+  role            UserRole @default(USER)
+  isEmailVerified Boolean  @default(false)
+  locale          String?  @default("en")
+  timezone        String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  profile      UserProfile?
+  reviews      Review[]
+  votes        Vote[]
+  bookmarks    Bookmark[]
+  comparisons  ToolComparison[]
+  searchEvents SearchEvent[]
+  ownerships   CreatorOwnership[]
+  sessions     Session[]
+  apiKeys      ApiKey[]
+  auditLogs    AuditLog[] @relation("AuditActor")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserProfile {
+  id                  String   @id @default(cuid())
+  userId              String   @unique
+  headline            String?
+  company             String?
+  roleTitle           String?
+  useCases            String[]
+  budgetRange         String?
+  stack               String[]
+  preferredCategories String[]
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Company {
+  id              String   @id @default(cuid())
+  name            String
+  slug            String   @unique
+  websiteUrl      String?
+  logoUrl         String?
+  description     String?
+  headquarters    String?
+  foundedYear     Int?
+  employeeRange   String?
+  totalFundingUsd Decimal? @db.Decimal(16, 2)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tools      Tool[]
+  ownerships CreatorOwnership[]
+}
+
+model Tool {
+  id                  String             @id @default(cuid())
+  name                String
+  slug                String             @unique
+  tagline             String?
+  description         String
+  websiteUrl          String
+  canonicalDomain     String
+  logoUrl             String?
+  screenshots         String[]
+  launchDate          DateTime?
+  status              ToolStatus         @default(PENDING_REVIEW)
+  verificationStatus  VerificationStatus @default(UNVERIFIED)
+  pricingModel        PricingModel?
+  minPriceUsd         Decimal?           @db.Decimal(10, 2)
+  maxPriceUsd         Decimal?           @db.Decimal(10, 2)
+  hasApi              Boolean            @default(false)
+  hasFreeTier         Boolean            @default(false)
+  hasAffiliateProgram Boolean            @default(false)
+  isActive            Boolean            @default(true)
+  companyId           String?
+  createdByUserId     String?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  publishedAt         DateTime?
+
+  company             Company?              @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  categories          ToolCategory[]
+  tags                ToolTag[]
+  metrics             ToolMetric?
+  versions            ToolVersion[]
+  healthChecks        ToolHealthCheck[]
+  reviews             Review[]
+  votes               Vote[]
+  bookmarks           Bookmark[]
+  comparisonToolAs    ToolComparisonItem[]  @relation("ComparisonToolA")
+  comparisonToolBs    ToolComparisonItem[]  @relation("ComparisonToolB")
+  rankings            RankingSnapshot[]
+  trafficAnalytics    TrafficAnalytics[]
+  dataSources         ToolDataSource[]
+  affiliates          AffiliateLink[]
+  ownerships          CreatorOwnership[]
+  relatedToolsA       ToolSimilarity[]      @relation("SimilarityA")
+  relatedToolsB       ToolSimilarity[]      @relation("SimilarityB")
+  duplicateCandidates DuplicateCandidate[]  @relation("DuplicatePrimary")
+  duplicateMatches    DuplicateCandidate[]  @relation("DuplicateSecondary")
+  sponsoredPlacements SponsoredPlacement[]
+}
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  parentId    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children Category[] @relation("CategoryTree")
+  tools    ToolCategory[]
+}
+
+model Tag {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tools ToolTag[]
+}
+
+model ToolCategory {
+  toolId     String
+  categoryId String
+  relevance  Float    @default(1.0)
+  createdAt  DateTime @default(now())
+
+  tool     Tool     @relation(fields: [toolId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([toolId, categoryId])
+  @@index([categoryId, relevance])
+}
+
+model ToolTag {
+  toolId    String
+  tagId     String
+  createdAt DateTime @default(now())
+
+  tool Tool @relation(fields: [toolId], references: [id], onDelete: Cascade)
+  tag  Tag  @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([toolId, tagId])
+  @@index([tagId])
+}
+
+model ToolMetric {
+  id                   String   @id @default(cuid())
+  toolId               String   @unique
+  avgRating            Float    @default(0)
+  ratingCount          Int      @default(0)
+  upvotes              Int      @default(0)
+  downvotes            Int      @default(0)
+  bookmarksCount       Int      @default(0)
+  monthlyVisitsEstimate Int     @default(0)
+  conversionRate       Float    @default(0)
+  retention30d         Float    @default(0)
+  qualityScore         Float    @default(0)
+  trustScore           Float    @default(0)
+  momentumScore        Float    @default(0)
+  overallScore         Float    @default(0)
+  updatedAt            DateTime @updatedAt
+
+  tool Tool @relation(fields: [toolId], references: [id], onDelete: Cascade)
+}
+
+model RankingSnapshot {
+  id                  String   @id @default(cuid())
+  toolId              String
+  contextKey          String
+  relevanceScore      Float
+  qualityScore        Float
+  trustScore          Float
+  momentumScore       Float
+  personalizationBoost Float   @default(0)
+  sponsoredBoost      Float    @default(0)
+  finalScore          Float
+  rank                Int
+  computedAt          DateTime @default(now())
+
+  tool Tool @relation(fields: [toolId], references: [id], onDelete: Cascade)
+
+  @@index([contextKey, rank])
+  @@index([toolId, computedAt])
+}
+
+model ToolVersion {
+  id           String   @id @default(cuid())
+  toolId       String
+  versionLabel String
+  changelog    String?
+  releaseDate  DateTime?
+  featureFlags String[]
+  createdAt    DateTime @default(now())
+
+  tool Tool @relation(fields: [toolId], references: [id], onDelete: Cascade)
+
+  @@index([toolId, releaseDate])
+}
+
+model ToolHealthCheck {
+  id              String       @id @default(cuid())
+  toolId          String
+  checkedAt       DateTime     @default(now())
+  responseTimeMs  Int?
+  httpStatus      Int?
+  healthStatus    HealthStatus @default(UNKNOWN)
+  endpoint        String?
+  errorMessage    String?
+  sslDaysRemaining Int?
+  uptimePercent30d Float?
+
+  tool Tool @relation(fields: [toolId], references: [id], onDelete: Cascade)
+
+  @@index([toolId, checkedAt])
+}
+
+model Review {
+  id               String           @id @default(cuid())
+  userId           String
+  toolId           String
+  rating           Int
+  title            String?
+  body             String
+  pros             String[]
+  cons             String[]
+  useCase          String?
+  moderationStatus ModerationStatus @default(PENDING)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tool Tool @relation(fields: [toolId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, toolId])
+  @@index([toolId, moderationStatus, createdAt])
+}
+
+model Vote {
+  id        String   @id @default(cuid())
+  userId    String
+  toolId    String
+  voteType  VoteType
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tool Tool @relation(fields: [toolId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, toolId])
+  @@index([toolId, voteType])
+}
+
+model Bookmark {
+  id        String   @id @default(cuid())
+  userId    String
+  toolId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tool Tool @relation(fields: [toolId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, toolId])
+  @@index([toolId, createdAt])
+}
+
+model ToolComparison {
+  id         String   @id @default(cuid())
+  userId     String?
+  title      String?
+  shareToken String   @unique
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user  User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
+  items ToolComparisonItem[]
+}
+
+model ToolComparisonItem {
+  id           String   @id @default(cuid())
+  comparisonId String
+  toolAId      String
+  toolBId      String
+  createdAt    DateTime @default(now())
+
+  comparison ToolComparison @relation(fields: [comparisonId], references: [id], onDelete: Cascade)
+  toolA      Tool           @relation("ComparisonToolA", fields: [toolAId], references: [id], onDelete: Cascade)
+  toolB      Tool           @relation("ComparisonToolB", fields: [toolBId], references: [id], onDelete: Cascade)
+
+  @@index([toolAId, toolBId])
+}
+
+model ToolSimilarity {
+  id              String   @id @default(cuid())
+  toolAId         String
+  toolBId         String
+  similarityScore Float
+  rationale       String?
+  updatedAt       DateTime @updatedAt
+
+  toolA Tool @relation("SimilarityA", fields: [toolAId], references: [id], onDelete: Cascade)
+  toolB Tool @relation("SimilarityB", fields: [toolBId], references: [id], onDelete: Cascade)
+
+  @@unique([toolAId, toolBId])
+  @@index([toolAId, similarityScore])
+}
+
+model DuplicateCandidate {
+  id              String           @id @default(cuid())
+  primaryToolId   String
+  secondaryToolId String
+  confidence      Float
+  reason          String
+  status          ModerationStatus @default(PENDING)
+  createdAt       DateTime         @default(now())
+  resolvedAt      DateTime?
+
+  primaryTool   Tool @relation("DuplicatePrimary", fields: [primaryToolId], references: [id], onDelete: Cascade)
+  secondaryTool Tool @relation("DuplicateSecondary", fields: [secondaryToolId], references: [id], onDelete: Cascade)
+
+  @@unique([primaryToolId, secondaryToolId])
+  @@index([status, confidence])
+}
+
+model ToolDataSource {
+  id              String     @id @default(cuid())
+  toolId          String
+  sourceType      SourceType
+  sourceName      String
+  sourceUrl       String?
+  externalId      String?
+  payloadHash     String?
+  ingestedAt      DateTime   @default(now())
+  confidenceScore Float      @default(0.7)
+
+  tool Tool @relation(fields: [toolId], references: [id], onDelete: Cascade)
+
+  @@index([toolId, sourceType, ingestedAt])
+}
+
+model TrafficAnalytics {
+  id             String   @id @default(cuid())
+  toolId         String
+  date           DateTime
+  views          Int      @default(0)
+  uniqueVisitors Int      @default(0)
+  clickouts      Int      @default(0)
+  affiliateClicks Int     @default(0)
+  conversions    Int      @default(0)
+  ctr            Float    @default(0)
+  conversionRate Float    @default(0)
+  createdAt      DateTime @default(now())
+
+  tool Tool @relation(fields: [toolId], references: [id], onDelete: Cascade)
+
+  @@unique([toolId, date])
+  @@index([date])
+}
+
+model CreatorOwnership {
+  id              String             @id @default(cuid())
+  userId          String
+  toolId          String?
+  companyId       String?
+  status          VerificationStatus @default(PENDING)
+  claimEvidenceUrl String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tool    Tool?    @relation(fields: [toolId], references: [id], onDelete: Cascade)
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+}
+
+model AffiliateLink {
+  id               String   @id @default(cuid())
+  toolId           String
+  network          String
+  destinationUrl   String
+  trackingTemplate String?
+  commissionType   String?
+  commissionValue  Float?
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  tool        Tool             @relation(fields: [toolId], references: [id], onDelete: Cascade)
+  clickEvents AffiliateEvent[]
+}
+
+model AffiliateEvent {
+  id              String    @id @default(cuid())
+  affiliateLinkId String
+  userId          String?
+  sessionId       String?
+  eventType       EventType
+  revenueUsd      Decimal?  @db.Decimal(10, 2)
+  occurredAt      DateTime  @default(now())
+  metadata        Json?
+
+  affiliateLink AffiliateLink @relation(fields: [affiliateLinkId], references: [id], onDelete: Cascade)
+}
+
+model SearchEvent {
+  id            String   @id @default(cuid())
+  userId        String?
+  query         String
+  filters       Json?
+  resultCount   Int
+  clickedToolId String?
+  latencyMs     Int?
+  createdAt     DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([query, createdAt])
+}
+
+model ApiKey {
+  id              String   @id @default(cuid())
+  userId          String
+  keyHash         String   @unique
+  label           String?
+  rateLimitPerMin Int      @default(60)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  lastUsedAt      DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model SponsoredPlacement {
+  id            String               @id @default(cuid())
+  toolId        String
+  placementType SponsorPlacementType
+  contextKey    String?
+  startAt       DateTime
+  endAt         DateTime
+  bidCpmUsd     Decimal?             @db.Decimal(10, 2)
+  fixedFeeUsd   Decimal?             @db.Decimal(10, 2)
+  priority      Int                  @default(1)
+  isActive      Boolean              @default(true)
+  createdAt     DateTime             @default(now())
+
+  tool Tool @relation(fields: [toolId], references: [id], onDelete: Cascade)
+
+  @@index([placementType, contextKey, startAt, endAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorUserId String?
+  action     String
+  targetType String
+  targetId   String
+  before     Json?
+  after      Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([targetType, targetId, createdAt])
+}
